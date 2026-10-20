@@ -8,16 +8,16 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    
+
     services:
-      mysql:
-        image: mysql:8.0
+      postgres:
+        image: postgres:16
         env:
-          MYSQL_ROOT_PASSWORD: password
-          MYSQL_DATABASE: laravel_test
+          POSTGRES_ROOT_PASSWORD: password
+          POSTGRES_DATABASE: laravel_test
         ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+          - 5432:5432
+        options: --health-cmd="pg_isready -U postgres -d laravel_test" --health-interval=10s --health-timeout=5s --health-retries=3
 
     steps:
       - name: Checkout code
