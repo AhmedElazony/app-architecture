@@ -1,209 +1,91 @@
 # Laravel Application Architecture
 
-This repository is a lightweight starter template that defines the base application architecture I use for new Laravel projects. It includes a recommended directory layout, example configuration, Docker support, and a minimal set of helpers to get started quickly.
+A starter template for Laravel projects with domain-oriented organization, versioned APIs, PostgreSQL, Redis, Docker, and GitHub Actions.
 
-## Quick checklist
+## Stack
 
-- Requirements: PHP 8.1+, Composer, Docker & Docker Compose (optional but recommended)
+- PHP 8.5.12 or later
+- Laravel 13
+- PostgreSQL 16
+- Redis for queues and cache
+- Nginx and PHP-FPM for local Docker development
+- Pest for tests
 
-## Installation (Docker + Makefile)
+For local development without Docker, install PHP 8.5.12 or later, Composer, Node.js, and PostgreSQL. The CI workflow runs against PostgreSQL.
 
-This template includes a `Makefile` with convenient targets to prepare the project. From the repository root use the following workflow:
+## Get started with Docker
 
 ```bash
-# build docker images (optional: useful when you changed Dockerfile)
 make images
-
-# start services in background
 docker compose up -d
-
-# generate local self-signed TLS certs (optional)
-make certs
-
-# install project dependencies and prepare .env
+make certs # optional local self-signed TLS certificate
 make install
-
-# run database migrations and seeders
 docker compose exec app php artisan migrate --seed --force
 ```
 
-Notes:
-- `make install` runs `composer install`, copies `.env.example` to `.env`, and generates the app key inside the container (it already takes care of common PHP setup).
-- If your environment uses the legacy `docker-compose` command, replace `docker compose` with `docker-compose` above.
-- Use `make bash` to open a shell in the `app` container, and `make fix-permissions` if you need to fix storage/cache permissions.
+The application is served through Nginx on `http://localhost:8080` and `https://localhost`. `make install` installs Composer dependencies, creates `.env` from `.env.example`, and generates the application key. The default database and Redis credentials are for local development; change them for deployed environments.
 
-## Project structure (high level)
+Useful Make targets:
 
-- `app/` - Domain and HTTP layers organized by feature. Example: `Domains/Auth/Models/User.php`.
-- `app/Domains/` - Domain layer that have all the business entities separated by it Domain (Bounded Context). Each domain has its own directories and files such as (Enums, Actions, Services, Models, Events, etc.)
-- `docker/` - Dockerfile and service config for development.
-- `.github/workflows` - CI/CD pipeline files using github actions.
+- `make up` / `make down` — start or stop the services
+- `make bash` — open a shell in the PHP container
+- `make artisan <command>` — run an Artisan command in the container
+- `make logs` — follow service logs
+- `make fix-permissions` — repair writable storage and cache directories
 
-This template intentionally uses a domain-oriented layout under `app/Domains` to encourage feature grouping and separation.
+## Architecture
 
-### 🏗️ **Current Architecture Overview**
-
-```
+```text
 app/
-├── Domains/                    # Business domains (bounded contexts)
-│   ├── User/
-│   │   ├── Actions/           # Domain actions/use cases
-│   │   ├── Models/            # Domain models
-│   │   └── Services/          # Domain services
-│   └── Management/
-│       └── Enums/             # Domain enums
-├── Http/                      # HTTP layer
-│   └── Api/
-│       └── V1/
-│           └── Controllers/   # API controllers
-│              ├── Actions/    # Single Action Controllers
-│              └── Data/       # Data/Information Controllers
-│                  └── Screens # Specific Screen Data Controllers
-└── Support/                   # Shared utilities
-    ├── Commands               # Development Commands
-    ├── Http/Responses/        # Response utilities
-    └── Traits/                # Shared traits
+├── Domains/                 # Business domains / bounded contexts
+│   └── User/
+│       ├── Actions/
+│       ├── Models/
+│       └── Services/
+│           ├── Contracts/
+│           └── Database/
+├── Http/
+│   ├── Api/V1/               # Versioned API controllers and related code
+│   └── Web/
+└── Support/                  # Shared commands, services, HTTP helpers, traits
 ```
 
-## Simple Domain Commands
+API routes are under `/api/v1`. Management routes are grouped behind Sanctum authentication; user routes are loaded separately. Shared API responses and localization middleware are configured centrally. `database/schema.dbml` provides a DBML schema source, and the development dependency `egyjs/dbml-to-laravel` provides DBML tooling.
 
-These commands extend Laravel's built-in commands to work with your domain architecture. They are located in `app/Support/Commands/` to keep the main project structure clean.
+Custom Artisan generators are registered in `app/Support/Commands`:
 
-## 🚀 **Commands Available**
-
-### 1. Create API Request
 ```bash
-# Basic usage
 php artisan make:api-request User CreateUserRequest
-
-# With different API version
-php artisan make:api-request Product UpdateProductRequest --api-version=V2
-
-# Force overwrite existing
-php artisan make:api-request User LoginRequest --force
-
-php artisan make:domain-model Product Product
-
+php artisan make:api-controller User UserController --resource
+php artisan make:api-resource User UserResource
+php artisan make:domain-model Product Product --all
 php artisan make:domain-policy Product ProductPolicy
-
 php artisan make:domain-service Product ProductService --bind
 ```
 
-**Creates**: `app/Http/Api/V1/Requests/User/CreateUserRequest.php`
+Run them inside the PHP container with `make artisan <command>` when developing with Docker.
 
-### 2. Create API Controller
+## Tests
+
+Tests use PostgreSQL, matching CI. Start the Docker services and prepare the database, then run:
+
 ```bash
-# Basic controller
-php artisan make:api-controller User UserController
-
-# Resource controller (with CRUD methods)
-php artisan make:api-controller User UserController --resource
-
-# Invokable controller
-php artisan make:api-controller Auth LoginController --invokable
-
-# With model binding
-php artisan make:api-controller User UserController --resource --model=User
+docker compose exec app php artisan test
 ```
 
-**Creates**: `app/Http/Api/V1/Controllers/User/UserController.php`
+The GitHub Actions CI workflow provisions PostgreSQL 16 and PHP 8.5, installs dependencies, migrates the test database, and runs the test suite. It is reusable via `workflow_call`; production deployment invokes it before deploying.
 
-### 3. Create API Resource
-```bash
-# Basic resource
-php artisan make:api-resource User UserResource
+## Deployment workflows
 
-# Resource collection
-php artisan make:api-resource User UserResource --collection
+`deploy-production.yml` and `deploy-dev.yml` are manually triggered from the GitHub Actions tab. Production runs CI first; development deploys directly. Both connect over SSH and run deployment commands on the target host. Configure these repository secrets:
 
-# Different API version
-php artisan make:api-resource Product ProductResource --api-version=V2
-```
+- Production: `VPS_HOST`, `VPS_USER`, `VPS_SSH_PRIVATE_KEY`, `VPS_PATH`
+- Development: `DEV_VPS_HOST`, `DEV_VPS_USER`, `DEV_VPS_SSH_PRIVATE_KEY`, `DEV_VPS_PATH`
 
-**Creates**: `app/Http/Api/V1/Resources/User/UserResource.php`
-
-### 4. Create Domain Model
-```bash
-# Basic model
-php artisan make:domain-model User User
-
-# Model with migration
-php artisan make:domain-model User User --migration
-
-# Model with factory
-php artisan make:domain-model User User --factory
-
-# Model with everything (migration, factory, controller, resource)
-php artisan make:domain-model User User --all
-
-# Model with resource controller
-php artisan make:domain-model Product Product --controller --resource
-```
-
-**Creates**: `app/Domains/User/Models/User.php`
-
-## 🚀 **CI/CD Pipeline**
-
-This template includes GitHub Actions workflows for automated testing and deployment. The CI/CD setup is designed to be simple and easily customizable.
-
-### Available Workflows
-
-#### 1. **Continuous Integration (`ci.yml`)**
-- **Trigger**: Workflow call (reusable by other workflows)
-- **Purpose**: Run automated tests with MySQL database
-- **Features**:
-  - PHP 8.3 setup with extensions
-  - MySQL 8.0 service container
-  - Composer dependency installation
-  - Database migrations and testing
-  - Basic Laravel test suite execution
-
-#### 2. **Production Deployment (`deploy-production.yml`)**
-- **Trigger**: Manual workflow dispatch (can be configured for `master` branch)
-- **Purpose**: Deploy to production server after successful tests
-- **Process**:
-  1. Runs CI tests first
-  2. Connects to production server via SSH
-  3. Executes deployment commands:
-     - Enable maintenance mode
-     - Pull latest code from repository
-     - Install/update Composer dependencies
-     - Run database migrations
-     - Clear and optimize caches
-     - Disable maintenance mode
-
-#### 3. **Development Deployment (`deploy-dev.yml`)**
-- **Trigger**: Manual workflow dispatch (can be configured for `develop` branch)
-- **Purpose**: Deploy to development/staging server
-- **Process**: Similar to production but for development environment
-
-### Configuration
-
-To use these workflows:
-
-1. **Set up repository secrets** in GitHub:
-   ```
-   VPS_HOST       # Your production server IP/domain
-   VPS_USER       # SSH username
-   VPS_SSH_KEY    # Private SSH key for server access
-   VPS_PATH       # Path to your application on the server
-   
-   DEV_VPS_HOST             # Development server details (optional)
-   DEV_VPS_USER             # Development SSH username
-   DEV_VPS_SSH_KEY          # Development SSH private key
-   DEV_VPS_PATH             # Development application path
-   ```
-
-2. **Customize triggers** by uncommenting the `push` events in workflow files
-3. **Modify deployment commands** in the workflow files as needed for your server setup
-
-### Manual Deployment
-
-You can trigger deployments manually from GitHub Actions tab:
-- Go to your repository → Actions tab
-- Select "Deploy To Production" or "Deploy To Development"
-- Click "Run workflow" button
+Review the deployment scripts and branch names in `.github/workflows/` to match your server setup before using them.
 
 ## Troubleshooting
 
-- Permission issues: If you see storage or bootstrap cache permission errors, ensure `storage/` and `bootstrap/cache` are writable by the webserver or adjust permissions using the included helper scripts in `docker/php/fix-permissions.sh`.
+- If storage or bootstrap cache permissions fail, run `make fix-permissions`.
+- If Docker dependencies or PHP extensions change, rebuild with `make images`.
+- The app container connects to PostgreSQL at `postgres` and Redis at `redis`; host-side tools can use the published ports in `docker-compose.yml`.
