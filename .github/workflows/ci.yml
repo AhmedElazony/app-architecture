@@ -10,14 +10,19 @@ jobs:
     runs-on: ubuntu-latest
     
     services:
-      mysql:
-        image: mysql:8.0
+      postgres:
+        image: postgres:16-alpine
         env:
-          MYSQL_ROOT_PASSWORD: password
-          MYSQL_DATABASE: laravel_test
+          POSTGRES_USER: root
+          POSTGRES_PASSWORD: password
+          POSTGRES_DB: laravel_test
         ports:
-          - 3306:3306
-        options: --health-cmd="mysqladmin ping" --health-interval=10s --health-timeout=5s --health-retries=3
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U root -d laravel_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
 
     steps:
       - name: Checkout code
@@ -26,8 +31,8 @@ jobs:
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
         with:
-          php-version: 8.3
-          extensions: dom, curl, libxml, mbstring, zip, pdo, mysql, pdo_mysql
+          php-version: 8.5
+          extensions: dom, curl, libxml, mbstring, zip, pdo, pgsql, pdo_pgsql
 
       - name: Install Composer dependencies
         run: composer install --no-progress --prefer-dist --optimize-autoloader --no-interaction
@@ -37,7 +42,7 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           sed -i 's/DB_DATABASE=laravel/DB_DATABASE=laravel_test/' .env
-          sed -i 's/DB_HOST=mysql/DB_HOST=127.0.0.1/' .env
+          sed -i 's/DB_HOST=postgres/DB_HOST=127.0.0.1/' .env
 
       - name: Run database migrations
         run: php artisan migrate --force
